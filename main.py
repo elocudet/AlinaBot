@@ -31,20 +31,6 @@ async def notify_owners_error(error: BaseException):
     finally:
         await notifier.session.close()
 
-async def send_renewal_reminders(now: datetime):
-    for user in db.subscriptions_to_remind("read", now):
-        try:
-            await bot.send_message(
-                user["user_id"],
-                f"Подписка на «{PRODUCTS['read_payment']['title']}» заканчивается "
-                f"{db.kick_date_text(user['kick_date'])}.\n\n"
-                "Чтобы продлить — отправьте /start и выберите проект.",
-            )
-        except Exception as e:
-            # Пользователь заблокировал бота: напоминание повторять бессмысленно.
-            print(f"Не удалось напомнить о продлении {user['user_id']}: {e}")
-        db.mark_reminded(user["user_id"], "read")
-
 async def check_subscriptions():
     while True:
         try:
@@ -57,7 +43,6 @@ async def check_subscriptions():
 
 async def check_subscriptions_once():
     now = datetime.now(timezone.utc)
-    await send_renewal_reminders(now)
     for user in db.expired_subscriptions("read", now):
         user_id = user["user_id"]
         user_name = user["user_name"] or "Пользователь"
@@ -70,8 +55,7 @@ async def check_subscriptions_once():
                 await bot.send_message(
                     user_id,
                     f"Подписка на «{PRODUCTS['read_payment']['title']}» закончилась, "
-                    "доступ к каналу закрыт.\n\n"
-                    "Если хотите вернуться — отправьте /start и выберите журнал.",
+                    "доступ к каналу закрыт. Спасибо, что были с нами 🤍",
                 )
             except Exception as e:
                 # Пользователь заблокировал бота: доступ уже закрыт, сообщение не доставить.

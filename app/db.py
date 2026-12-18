@@ -219,34 +219,6 @@ def money(kopecks: int) -> str:
     return f"{kopecks // 100:,}".replace(",", " ") + " ₽"
 
 
-def has_active_subscription(user_id: int, product: str, now: datetime | None = None) -> bool:
-    row = get_payment(user_id, product)
-    if not row or not row["kick_date"]:
-        return False
-    return datetime.fromisoformat(row["kick_date"]) > (now or datetime.now(timezone.utc))
-
-
-def subscriptions_to_remind(
-    product: str,
-    now: datetime,
-    within: timedelta = timedelta(days=2),
-) -> list[sqlite3.Row]:
-    """Активные подписки, до конца которых осталось меньше `within`, без отправленного напоминания."""
-    rows = _query(
-        "SELECT user_id, product, user_name, kick_date FROM payments "
-        "WHERE product = ? AND kick_date IS NOT NULL AND reminder_sent = 0",
-        (product,),
-    )
-    return [row for row in rows if now < datetime.fromisoformat(row["kick_date"]) <= now + within]
-
-
-def mark_reminded(user_id: int, product: str) -> None:
-    _query(
-        "UPDATE payments SET reminder_sent = 1 WHERE user_id = ? AND product = ?",
-        (user_id, product),
-    )
-
-
 def record_purchase(user_id: int, product: str, amount: int) -> None:
     """Журнал успешных оплат. Пишется только за реальные платежи, ручная выдача доступа не считается."""
     _query(

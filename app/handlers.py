@@ -19,8 +19,11 @@ Read = FSInputFile('New.jpg')
 
 @router.message(CommandStart())
 async def cmd_start(message: Message):
-    if is_owner(message.from_user):
+    owner = is_owner(message.from_user)
+    if owner:
         db.remember_owner(message.from_user.username, message.from_user.id)
+    # Журнал закрыт: кнопку видят только те, у кого уже был доступ, и админы.
+    show_read = owner or db.get_payment(message.from_user.id, "read") is not None
     await message.answer_photo(
         photo=Asoznanie,
         caption=(
@@ -31,7 +34,7 @@ async def cmd_start(message: Message):
             "По всем вопросам пишите в поддержку: https://t.me/asoznaniee"
         ),
         parse_mode="HTML",
-        reply_markup=kb.main(is_owner(message.from_user))
+        reply_markup=kb.main(owner, show_read)
     )
 
 @router.message(F.text == 'Подробнее: За пределом. Синдром хорошей девочки')
@@ -88,8 +91,20 @@ def split_caption(text: str, limit: int = 1024) -> tuple[str, str]:
     return head, text[len(head):].lstrip("\n")
 
 
+READ_CLOSED = (
+    "Проект «Психологический журнал a.soznanie» приостанавливается.\n\n"
+    "Пожалуйста, не продлевайте подписку — доступ закроется по окончании оплаченного срока."
+)
+
+
 @router.message(F.text == 'Подробнее: Психологический журнал a.soznanie')
 async def liter_project(message: Message):
+    payment = db.get_payment(message.from_user.id, "read")
+    if not payment and not is_owner(message.from_user):
+        # Проект закрыт: у новых пользователей кнопки нет, сюда попадают только со старой клавиатуры.
+        await message.answer("Этот проект сейчас недоступен.")
+        return
+
     caption_text = (
         "Психологический журнал a.soznanie\n\n"
         "Авторский проект о психологии, философии и человеческом опыте.\n\n"
@@ -102,28 +117,24 @@ async def liter_project(message: Message):
         "• разборы фильмов\n"
         "• научные исследования (в том числе переведенные мной с английского)\n"
         "• книги\n\n"
-        f"Стоимость участия — {db.money(PRODUCTS['read_payment']['price'])} в месяц. Никакого автопродления подписки. Бот напоминает о продлении за несколько дней до окончания.\n\n"
-        "Важно: после оплаты подписки вы получаете доступ ко всем новым материалам проекта. Старые материалы до оформления подписки не видны.\n\n"
+    )
+    if payment and payment["kick_date"]:
+        caption_text += f"Ваш доступ действует до {db.kick_date_text(payment['kick_date'])}.\n\n"
+    caption_text += (
+        f"{READ_CLOSED}\n\n"
+        "Важно: после оплаты подписки вы получаете доступ ко всем новым материалам проекта. "
+        "Старые материалы до оформления подписки не видны.\n\n"
         "Посты выходят 2-3 раза в неделю. Вы можете обращаться к ним в любое время, пока ваша подписка активна."
     )
-    if db.has_active_subscription(message.from_user.id, "read"):
-        caption_text += (
-            "\n\nПри повторной оплате подписка продлевается на месяц — "
-            "дни до окончания не сгорают."
-        )
     head, tail = split_caption(caption_text)
-    await message.answer_photo(
-        photo=Read,
-        caption=head,
-        reply_markup=None if tail else kb.read
-    )
+    await message.answer_photo(photo=Read, caption=head)
     if tail:
-        await message.answer(tail, reply_markup=kb.read)
+        await message.answer(tail)
 
 @router.message(F.text == 'Обратиться в поддержку')
 async def help(message: Message):
     await message.answer(
-        'Узнать подробнее или задать вопрос можно здесь: https://t.me/asoznaniee'
+        'Узнать подробнее или задать вопрос можно здесь: https://t.me/asoznaniework'
     )
 
 async def _edit_caption(message: Message, text: str, markup) -> None:
@@ -149,8 +160,8 @@ async def polubvi_callback(callback: CallbackQuery):
 
 @router.callback_query(F.data == "read")
 async def read_callback(callback: CallbackQuery):
-    await callback.answer()
-    await _edit_caption(callback.message, "Нажми для оплаты:", kb.read1)
+    # Кнопка из старых сообщений: проект закрыт, счёт не выставляем.
+    await callback.answer(READ_CLOSED, show_alert=True)
 
 async def send_invoice(callback: CallbackQuery, payload: str, bot: Bot):
     item = PRODUCTS[payload]
@@ -191,16 +202,13 @@ async def send_invoice(callback: CallbackQuery, payload: str, bot: Bot):
 
 
 def access_text(item: dict, invite_link: str) -> str:
-    text = (
+    return (
         "Оплата прошла, спасибо!\n\n"
         "Вот ваша ссылка на закрытый канал:\n\n"
         f"{invite_link}\n\n"
         "Перейдите по ней и нажмите «Вступить». "
         "Если ссылка вдруг не сработает — напишите мне: @asoznaniee"
     )
-    if item["days"]:
-        text += "\n\nЗа пару дней до окончания подписки бот напомнит о продлении."
-    return text
 
 
 def _access_line(item: dict, row) -> str:
@@ -246,8 +254,7 @@ async def grant_access(bot: Bot, user, item: dict, send):
         if was_active:
             await send(
                 "Оплата прошла, спасибо!\n\n"
-                f"Подписка продлена до {db.kick_date_text(kick_date.isoformat())}.\n\n"
-                "За пару дней до окончания подписки бот напомнит о продлении."
+                f"Подписка продлена до {db.kick_date_text(kick_date.isoformat())}."
             )
             return
     else:
@@ -279,12 +286,21 @@ async def polubvi_payment(callback: CallbackQuery, bot: Bot):
     await send_invoice(callback, "polubvi_payment", bot)
 
 @router.callback_query(F.data == "read1")
-async def read_payment(callback: CallbackQuery, bot: Bot):
-    await send_invoice(callback, "read_payment", bot)
+async def read_payment(callback: CallbackQuery):
+    # «Оплатить» из старых сообщений: продление закрыто.
+    await callback.answer(READ_CLOSED, show_alert=True)
 
 @router.pre_checkout_query()
 async def process_pre_checkout_query(pre_checkout_q: PreCheckoutQuery, bot: Bot):
     item = PRODUCTS.get(pre_checkout_q.invoice_payload)
+    if item and item.get("sales_closed"):
+        # Счёт, выставленный до закрытия проекта: деньги брать нельзя.
+        await bot.answer_pre_checkout_query(
+            pre_checkout_q.id,
+            ok=False,
+            error_message="Проект приостанавливается, оплата не принимается.",
+        )
+        return
     ok = (
         item is not None
         and pre_checkout_q.total_amount == item["price"]

@@ -10,13 +10,14 @@ def _price(payload: str) -> str:
 PANEL_BUTTON = 'Панель управления'
 
 
-def main(is_owner: bool = False) -> ReplyKeyboardMarkup:
+def main(is_owner: bool = False, show_read: bool = False) -> ReplyKeyboardMarkup:
     keyboard = [
         [KeyboardButton(text='Подробнее: За пределом. Синдром хорошей девочки')],
         [KeyboardButton(text='Подробнее: Программа по выходу из созависимости «Полюб(в)и»')],
-        [KeyboardButton(text='Подробнее: Психологический журнал a.soznanie')],
-        [KeyboardButton(text='Обратиться в поддержку')]
     ]
+    if show_read:
+        keyboard.append([KeyboardButton(text='Подробнее: Психологический журнал a.soznanie')])
+    keyboard.append([KeyboardButton(text='Обратиться в поддержку')])
     if is_owner:
         keyboard.append([KeyboardButton(text=PANEL_BUTTON)])
     return ReplyKeyboardMarkup(
@@ -37,12 +38,6 @@ polubvi = InlineKeyboardMarkup(
     ]
 )
 
-read = InlineKeyboardMarkup(
-    inline_keyboard=[
-        [InlineKeyboardButton(text=f"Оплата {_price('read_payment')}", callback_data='read')]
-    ]
-)
-
 good_girl1 = InlineKeyboardMarkup(
     inline_keyboard=[
         [InlineKeyboardButton(text="Оплатить", callback_data='good_girl1')]
@@ -52,11 +47,5 @@ good_girl1 = InlineKeyboardMarkup(
 polubvi1 = InlineKeyboardMarkup(
     inline_keyboard=[
         [InlineKeyboardButton(text="Оплатить", callback_data='polubvi1')]
-    ]
-)
-
-read1 = InlineKeyboardMarkup(
-    inline_keyboard=[
-        [InlineKeyboardButton(text="Оплатить", callback_data='read1')]
     ]
 )
